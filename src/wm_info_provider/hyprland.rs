@@ -1,6 +1,6 @@
 #![allow(clippy::collapsible_else_if)]
 
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -32,7 +32,9 @@ impl HyprlandInfoProvider {
     }
 
     fn set_workspace(&self, id: u32) {
-        let _ = self.ipc.exec(&format!("/dispatch workspace {id}"));
+        let _ = self.ipc.exec(&format!(
+            "/dispatch hl.dsp.focus({{ workspace = \"{id}\" }})"
+        ));
     }
 }
 
@@ -164,7 +166,17 @@ impl Ipc {
     fn exec(&self, cmd: &str) -> io::Result<()> {
         let mut sock = UnixStream::connect(&self.sock1_path)?;
         sock.write_all(cmd.as_bytes())?;
-        sock.flush()?;
+
+        let mut buffer = [0_u8; 8192];
+        let size_read = sock.read(&mut buffer)?;
+        let response = String::from_utf8_lossy(&buffer[..size_read]);
+        if !response.starts_with("ok") {
+            return Err(io::Error::other(format!(
+                "Hyprland IPC error: {}",
+                response.trim()
+            )));
+        }
+
         Ok(())
     }
 
